@@ -16,7 +16,7 @@ import GlobalTopBottomStocks from "./components/GlobalTopBottomStocks";
 import CloudStrategyPanel from "./components/CloudStrategyPanel";
 import UtcClock from "./components/UtcClock";
 import { useAuth, useCloudWatchlist } from "./hooks/useFirebaseSync";
-import { useFirebaseTest } from "./hooks/useFirebaseTest";
+import MarketDataBadge from "./components/MarketDataBadge";
 
 import { 
   Search, 
@@ -63,12 +63,13 @@ import {
 
 
 export default function App() {
-  useFirebaseTest();
   
   // --- STATE DECLARATIONS ---
   const [globalMarket, setGlobalMarket] = useState<"taiwan" | "us">("taiwan");
   
   const { user, login, logout } = useAuth();
+  const [firebaseError, setFirebaseError] = useState<string | null>(null);
+  const [firebaseNotice, setFirebaseNotice] = useState<string | null>(null);
   
   const initialTW = [
     "2330.TW", "2317.TW", "2454.TW", "2382.TW", "2603.TW", "0050.TW", "0056.TW", "00929.TW"
@@ -76,8 +77,10 @@ export default function App() {
   const initialUS = [
     "AAPL", "NVDA", "MSFT", "TSLA", "AMZN", "META", "GOOGL", "AVGO"
   ];
+  const watchlistTWRef = useRef<string[]>(initialTW);
+  const watchlistUSRef = useRef<string[]>(initialUS);
   
-  const { cloudTW, cloudUS, updateCloudWatchlist, isSyncing } = useCloudWatchlist(user, initialTW, initialUS);
+  const { cloudTW, cloudUS, updateCloudWatchlist, isSyncing, syncError } = useCloudWatchlist(user, initialTW, initialUS);
 
   useEffect(() => {
     if (typeof Notification !== "undefined" && Notification.permission !== "granted" && Notification.permission !== "denied") {
@@ -90,14 +93,24 @@ export default function App() {
   
   // Resync from cloud
   useEffect(() => {
-    setWatchlistTW(Array.from(new Set(cloudTW)));
-    setWatchlistUS(Array.from(new Set(cloudUS)));
+    const nextTW = Array.from(new Set(cloudTW));
+    const nextUS = Array.from(new Set(cloudUS));
+    watchlistTWRef.current = nextTW;
+    watchlistUSRef.current = nextUS;
+    setWatchlistTW(nextTW);
+    setWatchlistUS(nextUS);
   }, [cloudTW, cloudUS]);
+
+  const syncWatchlists = (tw: string[], us: string[]) => {
+    watchlistTWRef.current = tw;
+    watchlistUSRef.current = us;
+    updateCloudWatchlist(tw, us);
+  };
 
   const handleSetWatchlistTW = (val: string[] | ((p: string[]) => string[])) => {
     setWatchlistTW(p => {
       const next = Array.from(new Set(typeof val === 'function' ? val(p) : val));
-      updateCloudWatchlist(next, watchlistUS);
+      syncWatchlists(next, watchlistUSRef.current);
       return next;
     });
   };
@@ -105,7 +118,7 @@ export default function App() {
   const handleSetWatchlistUS = (val: string[] | ((p: string[]) => string[])) => {
     setWatchlistUS(p => {
       const next = Array.from(new Set(typeof val === 'function' ? val(p) : val));
-      updateCloudWatchlist(watchlistTW, next);
+      syncWatchlists(watchlistTWRef.current, next);
       return next;
     });
   };
@@ -891,33 +904,18 @@ export default function App() {
                     )}
                   </div>
                   <span className="text-[11px] font-mono text-[#8B949E] hidden lg:block max-w-[120px] truncate">{user.email}</span>
-                  <button onClick={logout} className="ml-1 text-[#8B949E] hover:text-[#F85149] transition-colors cursor-pointer" title="登出">
+                  <button onClick={async () => { try { setFirebaseError(null); await logout(); } catch (error) { setFirebaseError(error instanceof Error ? error.message : "登出失敗"); } }} className="ml-1 text-[#8B949E] hover:text-[#F85149] transition-colors cursor-pointer" title="登出">
                     <LogOut className="w-3.5 h-3.5" />
                   </button>
                 </div>
               ) : (
-                <button onClick={login} className="flex items-center gap-2 bg-gradient-to-b from-[#2EA043] to-[#238636] hover:from-[#3FB950] hover:to-[#2EA043] shadow-[0_2px_10px_rgba(35,134,54,0.3),inset_0_1px_0_rgba(255,255,255,0.2)] px-4 py-1.5 rounded-full border border-[#238636]/50 text-white text-[11px] font-bold tracking-wide transition-all duration-300 cursor-pointer" id="btn-login-cloud">
+                <button onClick={async () => { try { setFirebaseError(null); await login(); } catch (error) { setFirebaseError(error instanceof Error ? error.message : "Google 登入失敗；請檢查 Firebase 設定與授權網域。"); } }} className="flex items-center gap-2 bg-gradient-to-b from-[#2EA043] to-[#238636] hover:from-[#3FB950] hover:to-[#2EA043] shadow-[0_2px_10px_rgba(35,134,54,0.3),inset_0_1px_0_rgba(255,255,255,0.2)] px-4 py-1.5 rounded-full border border-[#238636]/50 text-white text-[11px] font-bold tracking-wide transition-all duration-300 cursor-pointer" id="btn-login-cloud">
                   <LogIn className="w-3.5 h-3.5 drop-shadow-sm" />
                   <span className="drop-shadow-sm">登入同步雲端</span>
                 </button>
               )}
             </div>
-
-            <div className="hidden md:flex items-center gap-2 font-mono text-[11px] text-[#8B949E] bg-[#010409]/60 px-3 py-1.5 rounded-lg border border-[#30363D]/50 shadow-[inset_0_1px_3px_rgba(0,0,0,0.4)]">
-              {isSyncing ? (
-                <span className="flex items-center gap-1.5 text-[#D2A8FF] font-medium"><RefreshCcw className="w-3.5 h-3.5 animate-spin"/> SYNCING</span>
-              ) : user ? (
-                <span className="flex items-center gap-1.5 text-[#3FB950] font-medium"><CheckCircle className="w-3.5 h-3.5"/> SYNCED</span>
-              ) : null}
-              {user && <span className="w-px h-3.5 bg-[#30363D] mx-1" />}
-              <span>LATENCY:</span>
-              <span className="text-[#58A6FF] font-bold drop-shadow-[0_0_8px_rgba(88,166,255,0.4)]">12ms</span>
-            </div>
-
-            <span className="flex items-center gap-2 text-[10px] uppercase font-bold tracking-wider px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 shadow-[inset_0_1px_0_rgba(255,255,255,0.05)]">
-              <span className="w-2 h-2 bg-emerald-400 rounded-full animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-              STABLE
-            </span>
+            {(firebaseError || syncError) && <div role="alert" className="max-w-xs text-right text-[10px] text-rose-300">{firebaseError || syncError}</div>}
           </div>
         </header>
 
@@ -1240,11 +1238,7 @@ export default function App() {
                                     <div className="flex flex-col">
                                       <div className="flex items-center gap-1.5">
                                         <span className="font-mono text-xs font-bold text-[#C9D1D9]">{quote.symbol}</span>
-                                        {quote.isModelFallback && (
-                                          <span className="text-[9px] font-mono bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 px-1 rounded" title="伺服器 API 超載或防堵中，已啟用離線估算模型以維持使用者體驗穩定。">
-                                            離線備援
-                                          </span>
-                                        )}
+                                        <MarketDataBadge isFallback={quote.dataStatus === "synthetic"} source={quote.dataSource} label={quote.dataStatus === "synthetic" ? "模擬行情，非即時" : quote.dataSource === "google-finance" ? "Google Finance 備援" : "Yahoo Finance"} />
                                       </div>
                                       <span className="text-[11px] text-[#8B949E] leading-tight" title={quote.displayName}>
                                         {quote.displayName}
@@ -1429,7 +1423,7 @@ export default function App() {
             <div className="px-4 py-3 bg-[#010409] border-b border-[#30363D] flex items-center justify-between">
               <span className="font-mono text-xs text-[#58A6FF] uppercase flex items-center gap-1.5">
                 <Cpu className="w-3.5 h-3.5" />
-                AI 新聞深度解析
+                {selectedNews.isFallback ? "備援新聞摘要（請核對原文）" : "新聞來源與分析摘要"}
               </span>
               <button
                 onClick={triggerCloseNewsDetail}
@@ -1598,3 +1592,28 @@ export default function App() {
     </div>
   );
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

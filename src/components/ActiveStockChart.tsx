@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import { StockQuote, ColorConvention } from "../types";
+import MarketDataBadge from "./MarketDataBadge";
 import { TrendingUp, TrendingDown, Clock, Activity, Calendar, Award, Loader2 } from "lucide-react";
 
 interface ActiveStockChartProps {
@@ -573,11 +574,7 @@ export default function ActiveStockChart({
               {quote.symbol}
             </span>
             <span className="text-zinc-400 font-serif italic text-xs">即時走勢追蹤</span>
-            {quote.isModelFallback && (
-              <span className="text-[10px] font-mono bg-yellow-500/10 border border-yellow-500/20 text-yellow-500 px-1.5 rounded">
-                離線備份數據
-              </span>
-            )}
+            <MarketDataBadge isFallback={quote.dataStatus === "synthetic"} source={quote.dataSource} label={quote.dataStatus === "synthetic" ? "模擬行情，非即時" : quote.dataSource === "google-finance" ? "Google Finance 備援" : "Yahoo Finance"} />
             
             {/* Timeframe slider selector added in direct response to user request for 'more precise slider' */}
             <div className="flex flex-col ml-0 md:ml-4 grow max-w-sm mt-3 md:mt-0 gap-1.5">
@@ -1133,3 +1130,5 @@ export default function ActiveStockChart({
     </div>
   );
 }
+
+

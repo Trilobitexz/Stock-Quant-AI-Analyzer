@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { StrongStock } from "../types";
+import MarketDataBadge from "./MarketDataBadge";
 import { Sparkles, ArrowUpRight, Plus, Check, Loader2, Compass, BookmarkPlus } from "lucide-react";
 
 interface AiStrongStocksPanelProps {
@@ -70,9 +71,7 @@ export default function AiStrongStocksPanel({
             <h4 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
               AI 聯網搜羅 • 本週強勢突破股
             </h4>
-            <p className="text-[10px] text-zinc-500">
-              整合全網 AI 演算搜尋最近營收、法人買超、題材動向爆發之強勢標的
-            </p>
+            <p className="text-[10px] text-zinc-500">聯網搜尋整理或行情資料備援；請核對來源及報價時間</p>
           </div>
         </div>
         <div className="text-[9px] font-mono text-violet-400 bg-violet-400/10 px-2 py-0.5 rounded border border-violet-500/20 uppercase tracking-wider self-start sm:self-center">
@@ -99,13 +98,10 @@ export default function AiStrongStocksPanel({
                     >
                       {stock.symbol}
                     </span>
-                    <span className="text-[9.5px] text-zinc-500 font-sans">
-                      {stock.category}
-                    </span>
+                    <span className="text-[9.5px] text-zinc-500 font-sans">{stock.category}</span>{stock.isFallback && <MarketDataBadge isFallback source={stock.dataSource} label={stock.dataStatus === "synthetic" ? "靜態範本，非即時" : "行情備援"} />}
                   </div>
                   <span className="text-[11px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 rounded px-1.5 py-0.5 flex items-center gap-0.5">
-                    {stock.recentGain}
-                    <ArrowUpRight className="w-3 h-3" />
+                    {stock.recentGain}{<ArrowUpRight className="w-3 h-3" />}
                   </span>
                 </div>
 
@@ -157,3 +153,5 @@ export default function AiStrongStocksPanel({
     </div>
   );
 }
+
+

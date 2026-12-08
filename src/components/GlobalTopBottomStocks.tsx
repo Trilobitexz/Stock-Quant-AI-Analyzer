@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { TrendingUp, TrendingDown, Check, BookmarkPlus, RefreshCw } from "lucide-react";
+import MarketDataBadge from "./MarketDataBadge";
 
 interface GlobalTopBottomStocksProps {
   onSelectStock: (symbol: string) => void;
@@ -30,6 +31,7 @@ export default function GlobalTopBottomStocks({
   const [topGainers, setTopGainers] = useState<RankedStock[]>([]);
   const [bottomLosers, setBottomLosers] = useState<RankedStock[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [dataMeta, setDataMeta] = useState<{ dataSource?: string; dataStatus?: string; lastUpdated?: string }>({});
 
   const fetchRankings = async (showLoading: boolean = true) => {
     if (showLoading) setIsLoading(true);
@@ -37,6 +39,7 @@ export default function GlobalTopBottomStocks({
       const response = await fetch("/api/stocks/global-rankings");
       if (response.ok) {
         const data = await response.json();
+        setDataMeta(data);
         setTopGainers(data.topGainers || []);
         setBottomLosers(data.bottomLosers || []);
       }
@@ -72,10 +75,11 @@ export default function GlobalTopBottomStocks({
               美日韓(前 100)綜合縮影與漲跌幅極端排行 (中文顯示)
             </h4>
             <p className="text-[10px] text-zinc-500">
-              即時追蹤美股、日股、韓股權值與熱門個股，查看當日漲跌幅表現兩極端的熱門標的
+以 Yahoo Finance 追蹤美股、日股、韓股漲跌幅；報價時間依來源而異
             </p>
           </div>
         </div>
+        {dataMeta.lastUpdated && <MarketDataBadge source={dataMeta.dataSource} label={`資料更新 ${new Date(dataMeta.lastUpdated).toLocaleTimeString()}`} />}
         <button
           onClick={() => fetchRankings(true)}
           disabled={isLoading}
@@ -286,3 +290,8 @@ export default function GlobalTopBottomStocks({
     </div>
   );
 }
+
+
+
+
+

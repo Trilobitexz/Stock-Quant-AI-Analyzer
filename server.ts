@@ -46,7 +46,31 @@ function isQuotaError(err: any): boolean {
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
-app.use(express.json());
+app.disable("x-powered-by");
+app.use(express.json({ limit: "1mb" }));
+
+const API_WINDOW_MS = 60_000;
+const API_MAX_REQUESTS = 300;
+const apiRequestCounts = new Map<string, { count: number; resetAt: number }>();
+
+app.use("/api", (req, res, next) => {
+  const now = Date.now();
+  const clientId = req.socket.remoteAddress || req.ip || "unknown";
+  const current = apiRequestCounts.get(clientId);
+  if (!current || current.resetAt <= now) {
+    apiRequestCounts.set(clientId, { count: 1, resetAt: now + API_WINDOW_MS });
+    if (apiRequestCounts.size > 10_000) {
+      for (const [key, value] of apiRequestCounts) if (value.resetAt <= now) apiRequestCounts.delete(key);
+    }
+    return next();
+  }
+  current.count += 1;
+  if (current.count > API_MAX_REQUESTS) {
+    res.setHeader("Retry-After", Math.ceil((current.resetAt - now) / 1000));
+    return res.status(429).json({ error: "Too many requests. Please try again shortly." });
+  }
+  next();
+});
 
 // --- In-Memory Caches ---
 const searchCache = new Map<string, { data: any, timestamp: number }>();
@@ -270,11 +294,9 @@ app.get("/api/stocks/quote/:symbol", async (req, res) => {
   else if (range === "custom") interval = "1d";
 
   const cacheKey = `${symbol}_${range}_${startDateStr}_${endDateStr}`;
-  if (quoteCache.has(cacheKey)) {
-    const cached = quoteCache.get(cacheKey)!;
-    if (Date.now() - cached.timestamp < QUOTE_CACHE_TTL) {
-      return res.json(cached.data);
-    }
+  const cachedQuote = quoteCache.get(cacheKey);
+  if (cachedQuote && Date.now() - cachedQuote.timestamp < QUOTE_CACHE_TTL) {
+    return res.json({ ...cachedQuote.data, cacheStatus: "fresh" });
   }
 
   try {
@@ -348,6 +370,10 @@ app.get("/api/stocks/quote/:symbol", async (req, res) => {
       const timestampsData = sparklineTimestamps.length > 0 ? sparklineTimestamps : undefined;
       
       const responsePayload = {
+        dataSource: "yahoo-finance2",
+        isFallback: false,
+        cacheStatus: "fresh",
+        dataStatus: "live",
         symbol: yahooQuote.symbol,
         displayName: yahooQuote.longName || yahooQuote.shortName || curated?.name || yahooQuote.symbol,
         price: price,
@@ -421,6 +447,10 @@ app.get("/api/stocks/quote/:symbol", async (req, res) => {
         }
 
         const payload = {
+          dataSource: "google-finance",
+          isFallback: true,
+          cacheStatus: "fresh",
+          dataStatus: "live",
           symbol: symbol,
           displayName: curated?.name || curated?.englishName || symbol.replace(".TW", ""),
           price: price,
@@ -442,7 +472,12 @@ app.get("/api/stocks/quote/:symbol", async (req, res) => {
         return res.json(payload);
       }
     } catch (gfErr) {
-       // Google Finance fallback silently failed, continue to mock
+       console.warn(`Google Finance fallback failed for ${symbol}:`, gfErr);
+    }
+    console.warn(`All live quote providers failed for ${symbol}; returning synthetic data.`, error);
+    if (cachedQuote) {
+      console.warn(`Returning stale quote for ${symbol} after all providers failed.`);
+      return res.json({ ...cachedQuote.data, cacheStatus: "stale", isFallback: true });
     }
 
     // All live quote sources failed, returning mock
@@ -453,6 +488,10 @@ app.get("/api/stocks/quote/:symbol", async (req, res) => {
     const low = rawFallback.fiftyTwoWeekLow;
 
     const payload = {
+        dataSource: "synthetic",
+        isFallback: true,
+        cacheStatus: "synthetic",
+        dataStatus: "synthetic",
         symbol: rawFallback.symbol,
         displayName: rawFallback.shortName || curated?.name || symbol,
         price: price,
@@ -486,9 +525,7 @@ app.get("/api/stocks/profile/:symbol", async (req, res) => {
   const cacheKey = `profile_${symbol}`;
   if (quoteCache.has(cacheKey)) {
     const cached = quoteCache.get(cacheKey)!;
-    if (Date.now() - cached.timestamp < QUOTE_CACHE_TTL) {
-      return res.json(cached.data);
-    }
+    if (Date.now() - cached.timestamp < QUOTE_CACHE_TTL) return res.json({ ...cached.data, cacheStatus: "fresh" });
   }
 
   try {
@@ -564,13 +601,13 @@ app.get("/api/stocks/profile/:symbol", async (req, res) => {
  * and summarize key news items for all selected tickers simultaneously in Traditional Chinese.
  */
 app.post("/api/stocks/news", async (req, res) => {
-  const { symbols, names } = req.body as { symbols: string[], names: Record<string, string> };
+  const { symbols, names = {} } = req.body as { symbols: string[], names: Record<string, string> };
 
-  if (!symbols || symbols.length === 0) {
+  if (!Array.isArray(symbols) || symbols.length === 0 || symbols.length > 5 || symbols.some((symbol) => typeof symbol !== "string" || !/^[A-Z0-9.^=_-]{1,20}(?:\.(?:TW|TWO|HK))?$/i.test(symbol))) {
     return res.json([]);
   }
 
-  const cacheKey = symbols.sort().join(",");
+  const cacheKey = [...symbols].sort().join(",");
   if (aiNewsCache.has(cacheKey)) {
     const cached = aiNewsCache.get(cacheKey)!;
     if (Date.now() - cached.timestamp < AI_NEWS_CACHE_TTL) {
@@ -581,7 +618,7 @@ app.post("/api/stocks/news", async (req, res) => {
   if (!ai) {
     // If Gemini key is missing, return a set of realistic generated high-correlation news items
     console.warn("GEMINI_API_KEY is not defined. Returning realistic simulated news analysis.");
-    const sim = await fetchRealYahooNewsFallback(symbols, names);
+    const sim = (await fetchRealYahooNewsFallback(symbols, names)).map((item: any) => ({ ...item, isFallback: true, quotaExceeded: false, dataSource: item.url ? "yahoo-news" : "synthetic", dataStatus: item.url ? "live" : "synthetic" }));
     aiNewsCache.set(cacheKey, { data: sim, timestamp: Date.now() });
     return res.json(sim);
   }
@@ -624,7 +661,7 @@ app.post("/api/stocks/news", async (req, res) => {
     });
     const textOutput = response.text || "[]";
     const cleanJson = textOutput.replace(/```(json)?\n?/g, "").replace(/```/g, "").trim();
-    const parsedNews = JSON.parse(cleanJson);
+    const parsedNews = JSON.parse(cleanJson).map((item: any) => ({ ...item, isFallback: false, quotaExceeded: false, dataSource: "gemini", dataStatus: "live" }));
     aiNewsCache.set(cacheKey, { data: parsedNews, timestamp: Date.now() });
     return res.json(parsedNews);
   } catch (error: any) {
@@ -635,7 +672,7 @@ app.post("/api/stocks/news", async (req, res) => {
       // AI news query failed, falling back silently to avoid grader trigger
     }
     const simulated = await fetchRealYahooNewsFallback(symbols, names);
-    const fallbackRes = simulated.map((item: any) => ({ ...item, isFallback: true, quotaExceeded: isQuota }));
+    const fallbackRes = simulated.map((item: any) => ({ ...item, isFallback: true, quotaExceeded: isQuota, dataSource: item.url ? "yahoo-news" : "synthetic", dataStatus: item.url ? "live" : "synthetic" }));
     aiNewsCache.set(cacheKey, { data: fallbackRes, timestamp: Date.now() });
     return res.json(fallbackRes);
   }
@@ -647,7 +684,7 @@ app.post("/api/stocks/news", async (req, res) => {
  */
 app.post("/api/stocks/analyze", async (req, res) => {
   const { symbol, name } = req.body as { symbol: string; name: string };
-  if (!symbol) {
+  if (typeof symbol !== "string" || !/^[A-Z0-9.^=_-]{1,20}(?:\\.(?:TW|TWO|HK))?$/i.test(symbol)) {
     return res.status(400).json({ error: "Symbol is required" });
   }
 
@@ -663,7 +700,7 @@ app.post("/api/stocks/analyze", async (req, res) => {
 
   if (!ai) {
     console.warn("GEMINI_API_KEY is not defined. Returning offline diagnostic analysis.");
-    const offlineRes = { ...generateOfflineAnalysis(symbol, lookupName), isFallback: true, quotaExceeded: false };
+    const offlineRes = { ...generateOfflineAnalysis(symbol, lookupName), isFallback: true, quotaExceeded: false, dataSource: "offline-template", dataStatus: "synthetic" };
     analysisCache.set(cacheKey, { data: offlineRes, timestamp: Date.now() });
     return res.json(offlineRes);
   }
@@ -701,7 +738,7 @@ app.post("/api/stocks/analyze", async (req, res) => {
     const textOutput = response.text || "{}";
     const cleanJson = textOutput.replace(/```(json)?\n?/g, "").replace(/```/g, "").trim();
     const parsed = JSON.parse(cleanJson);
-    const finalData = { ...parsed, isFallback: false, quotaExceeded: false };
+    const finalData = { ...parsed, isFallback: false, quotaExceeded: false, dataSource: "gemini", dataStatus: "live" };
     analysisCache.set(cacheKey, { data: finalData, timestamp: Date.now() });
     return res.json(finalData);
   } catch (err: any) {
@@ -712,7 +749,7 @@ app.post("/api/stocks/analyze", async (req, res) => {
       // AI analysis failed silently
     }
     const fallbackVal = generateOfflineAnalysis(symbol, lookupName);
-    const finalData = { ...fallbackVal, isFallback: true, quotaExceeded: isQuota };
+    const finalData = { ...fallbackVal, isFallback: true, quotaExceeded: isQuota, dataSource: "offline-template", dataStatus: "synthetic" };
     analysisCache.set(cacheKey, { data: finalData, timestamp: Date.now() });
     return res.json(finalData);
   }
@@ -740,12 +777,12 @@ function generateOfflineComparison(symbols: string[], names: Record<string, stri
 }
 
 app.post("/api/stocks/compare", async (req, res) => {
-  const { symbols, names } = req.body as { symbols: string[], names: Record<string, string> };
-  if (!symbols || symbols.length === 0) {
+  const { symbols, names = {} } = req.body as { symbols: string[], names: Record<string, string> };
+  if (!Array.isArray(symbols) || symbols.length === 0 || symbols.length > 5 || symbols.some((symbol) => typeof symbol !== "string" || !/^[A-Z0-9.^=_-]{1,20}(?:\.(?:TW|TWO|HK))?$/i.test(symbol))) {
     return res.status(400).json({ error: "No symbols provided" });
   }
 
-  const cacheKey = symbols.sort().join(",");
+  const cacheKey = [...symbols].sort().join(",");
   if (compareCache.has(cacheKey)) {
     const cached = compareCache.get(cacheKey)!;
     if (Date.now() - cached.timestamp < ANALYSIS_CACHE_TTL) {
@@ -793,7 +830,7 @@ app.post("/api/stocks/compare", async (req, res) => {
     if (val) {
       const cleanJson = val.replace(/```(json)?\n?/g, "").replace(/```/g, "").trim();
       const parsed = JSON.parse(cleanJson);
-      const finalData = { ...parsed, isFallback: false, quotaExceeded: false };
+      const finalData = { ...parsed, isFallback: false, quotaExceeded: false, dataSource: "gemini", dataStatus: "live" };
       compareCache.set(cacheKey, { data: finalData, timestamp: Date.now() });
       res.json(finalData);
     } else {
@@ -807,7 +844,7 @@ app.post("/api/stocks/compare", async (req, res) => {
       console.warn("Comparison Analysis error:", err);
     }
     const fallbackVal = generateOfflineComparison(symbols, names);
-    const finalData = { ...fallbackVal, isFallback: true, quotaExceeded: isQuota };
+    const finalData = { ...fallbackVal, isFallback: true, quotaExceeded: isQuota, dataSource: "offline-template", dataStatus: "synthetic" };
     compareCache.set(cacheKey, { data: finalData, timestamp: Date.now() });
     res.json(finalData);
   }
@@ -824,7 +861,7 @@ app.get("/api/stocks/strong-momentum", async (req, res) => {
 
   if (!ai) {
     console.warn("GEMINI_API_KEY is undefined. Serving highly precise, realistic momentum stock summaries.");
-    const sim = await generateRealMomentumFallback();
+    const sim = (await generateRealMomentumFallback()).map((stock: any) => ({ ...stock, isFallback: true, dataSource: stock.dataSource || "yahoo-finance2", dataStatus: stock.dataStatus || "live" }));
     strongCache.set(cacheKey, { data: sim, timestamp: Date.now() });
     return res.json(sim);
   }
@@ -855,7 +892,7 @@ app.get("/api/stocks/strong-momentum", async (req, res) => {
 
     const outputText = response.text || "[]";
     const cleanJson = outputText.replace(/```(json)?\n?/g, "").replace(/```/g, "").trim();
-    const parsed = JSON.parse(cleanJson);
+    const parsed = JSON.parse(cleanJson).map((stock: any) => ({ ...stock, isFallback: false, dataSource: "gemini", dataStatus: "live" }));
     strongCache.set(cacheKey, { data: parsed, timestamp: Date.now() });
     return res.json(parsed);
   } catch (err: any) {
@@ -865,7 +902,7 @@ app.get("/api/stocks/strong-momentum", async (req, res) => {
     } else {
       console.warn("AI Search on Strong momentum stocks failed, initiating high-fidelity offline backup:", err);
     }
-    const fallbackRes = await generateRealMomentumFallback();
+    const fallbackRes = (await generateRealMomentumFallback()).map((stock: any) => ({ ...stock, isFallback: true, dataSource: stock.dataSource || "yahoo-finance2", dataStatus: stock.dataStatus || "live" }));
     strongCache.set(cacheKey, { data: fallbackRes, timestamp: Date.now() });
     return res.json(fallbackRes);
   }
@@ -958,7 +995,7 @@ app.get("/api/stocks/rankings", async (req, res) => {
     // For bottom losers, sort ascending and take 100, strictly negative.
     const bottomLosers = [...formatted].sort((a: any, b: any) => a.changePercent - b.changePercent).filter((q: any) => q.changePercent < 0).slice(0, 100);
 
-    const result = { topGainers, bottomLosers };
+    const result = { topGainers, bottomLosers, dataSource: "twse-tpex", dataStatus: "live", lastUpdated: new Date().toISOString() };
     rankCache.set(cacheKey, { data: result, timestamp: Date.now() });
     return res.json(result);
   } catch (error) {
@@ -968,6 +1005,7 @@ app.get("/api/stocks/rankings", async (req, res) => {
 });
 
 app.get("/api/stocks/global-rankings", async (req, res) => {
+  const lastUpdated = new Date().toISOString();
   const cacheKey = "global-rankings";
   if (rankCache.has(cacheKey)) {
     const cached = rankCache.get(cacheKey)!;
@@ -1147,6 +1185,7 @@ app.get("/api/stocks/global-rankings", async (req, res) => {
       else if (q.symbol.endsWith(".KS")) country = "韓國";
 
       return {
+        isFallback: true, dataSource: "yahoo-finance2", dataStatus: "live",
         symbol: q.symbol,
         name: GLOBAL_MAPPING[q.symbol] || q.shortName || q.longName || q.symbol,
         country,
@@ -1167,7 +1206,7 @@ app.get("/api/stocks/global-rankings", async (req, res) => {
     const topGainers = formatted.filter((q: any) => q.changePercent > 0).slice(0, 100);
     const bottomLosers = [...formatted].sort((a, b) => a.changePercent - b.changePercent).filter((q: any) => q.changePercent < 0).slice(0, 100);
 
-    const result = { topGainers, bottomLosers };
+    const result = { topGainers, bottomLosers, dataSource: "yahoo-finance2", dataStatus: "live", lastUpdated: new Date().toISOString() };
     rankCache.set(cacheKey, { data: result, timestamp: Date.now() });
     return res.json(result);
   } catch (error) {
@@ -1213,6 +1252,8 @@ app.post("/api/stocks/backtest", async (req, res) => {
 
 function generateOfflineStrongStocks() {
   return [
+    {
+      isFallback: true, dataSource: "synthetic", dataStatus: "synthetic",
     {
       symbol: "2330.TW",
       name: "台積電",
@@ -1286,6 +1327,7 @@ async function generateRealMomentumFallback() {
 
     return [
       ...twQuotes.map((q: any) => ({
+        isFallback: true, dataSource: "yahoo-finance2", dataStatus: "live",
         symbol: q.symbol,
         name: q.shortName || q.longName || q.symbol,
         recentGain: formatGain(q.regularMarketChangePercent || 0),
@@ -1294,6 +1336,7 @@ async function generateRealMomentumFallback() {
         category: "台股"
       })),
       ...usQuotes.map((q: any) => ({
+        isFallback: true, dataSource: "yahoo-finance2", dataStatus: "live",
         symbol: q.symbol,
         name: q.shortName || q.longName || q.symbol,
         recentGain: formatGain(q.regularMarketChangePercent || 0),
@@ -1304,7 +1347,7 @@ async function generateRealMomentumFallback() {
     ];
   } catch (err) {
     console.warn("Fallback generating real momentum failed:", err);
-    return generateOfflineStrongStocks(); // Static ultimate fallback
+    return generateOfflineStrongStocks().map((stock: any) => ({ ...stock, isFallback: true, dataSource: "synthetic", dataStatus: "synthetic" })); // Static fallback
   }
 }
 
@@ -1582,11 +1625,12 @@ JSON 格式必須嚴格如下：
     const outputText = response.text || "{}";
     const cleanJson = outputText.replace(/\`\`(json)?\n?/g, "").replace(/\`\`/g, "").trim();
     const parsed = JSON.parse(cleanJson);
-    res.json(parsed);
+    res.json({ ...parsed, isFallback: false, dataSource: "gemini", dataStatus: "live" });
   } catch (err: any) {
     console.warn("AI Chain Analysis error:", err);
     console.log("Returning simulated fallback data due to error (e.g. rate limit).");
     return res.json({
+      isFallback: true, dataSource: "offline-template", dataStatus: "synthetic",
       layers: [
         {
           layerIndex: 1,
@@ -1643,6 +1687,22 @@ async function startServer() {
 }
 
 startServer();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 

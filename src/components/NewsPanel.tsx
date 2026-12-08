@@ -1,5 +1,6 @@
 import { useState, useMemo } from "react";
 import { NewsItem, ColorConvention, StockQuote } from "../types";
+import MarketDataBadge from "./MarketDataBadge";
 import { Newspaper, EyeOff, AlertTriangle, ThumbsUp, ThumbsDown, BookOpen, Search } from "lucide-react";
 
 interface NewsPanelProps {
@@ -237,6 +238,7 @@ export default function NewsPanel({
                        </div>
                        <div className="flex items-center gap-2">
                          <span className="text-[10px] text-zinc-500 font-mono bg-black/20 px-1.5 py-0.5 rounded">{item.time}</span>
+                         {item.isFallback && <MarketDataBadge isFallback source={item.dataSource} label={item.dataStatus === "synthetic" ? "模擬新聞，非即時" : "原始新聞摘要"} />}
                          <span className="text-[10px] text-indigo-400/80 font-medium max-w-[150px]">{item.source}</span>
                        </div>
                     </div>
@@ -277,7 +279,7 @@ export default function NewsPanel({
                   className="w-full justify-center flex items-center gap-1.5 text-[11px] font-bold text-zinc-400 hover:text-white bg-[#161B22] p-2.5 rounded-xl border border-[#30363D] hover:bg-[#30363D]/60 hover:border-indigo-500/30 transition-all cursor-pointer focus:outline-none shadow-sm group/btn"
                 >
                   <BookOpen className="w-3.5 h-3.5 opacity-70 group-hover/btn:text-indigo-400" />
-                  <span className="tracking-wide">AI 深度洞察與原文來源</span>
+                  <span className="tracking-wide">{item.isFallback ? "備援摘要／查看原文" : "AI 新聞摘要與原文"}</span>
                 </button>
               </div>
             );
@@ -287,3 +289,6 @@ export default function NewsPanel({
     </div>
   );
 }
+
+
+

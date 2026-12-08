@@ -22,6 +22,8 @@ export interface StockQuote {
   sparkline: number[];
   sparklineTimestamps?: number[];
   isModelFallback: boolean;
+  dataSource: "yahoo-finance2" | "google-finance" | "synthetic";
+  dataStatus: "live" | "synthetic";
   lastUpdated: string;
   volume?: number;
   open?: number;
@@ -50,6 +52,8 @@ export interface NewsItem {
   userIrrelevant?: boolean; // client-side flagged check
   isFallback?: boolean;
   quotaExceeded?: boolean;
+  dataSource?: "gemini" | "yahoo-news" | "synthetic";
+  dataStatus?: "live" | "synthetic";
 }
 
 export interface StockAnalysis {
@@ -63,6 +67,8 @@ export interface StockAnalysis {
   isMockData?: boolean;
   isFallback?: boolean;
   quotaExceeded?: boolean;
+  dataSource?: "gemini" | "offline-template";
+  dataStatus?: "live" | "synthetic";
 }
 
 export interface StrongStock {
@@ -72,6 +78,11 @@ export interface StrongStock {
   reason: string;
   catalyst: string;
   category: "台股" | "美股";
+  isFallback?: boolean;
+  dataSource?: "gemini" | "yahoo-finance2" | "synthetic";
+  dataStatus?: "live" | "synthetic";
 }
 
 export type ColorConvention = "taiwan" | "us";
+
+

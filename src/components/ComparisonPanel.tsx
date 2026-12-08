@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Search, Layers, Loader2, TrendingUp, TrendingDown } from 'lucide-react';
 import { StockQuote, ColorConvention } from '../types';
+import MarketDataBadge from "./MarketDataBadge";
 
 interface ComparisonPanelProps {
   colorConvention: ColorConvention;
@@ -224,6 +225,7 @@ export default function ComparisonPanel({ colorConvention }: ComparisonPanelProp
                      {sym}
                    </div>
                    {quote && <div className="text-[10px] opacity-70 text-zinc-400 truncate w-16">{quote.displayName}</div>}
+                  {quote && <MarketDataBadge className="max-w-[110px]" isFallback={quote.dataStatus === "synthetic" || quote.isFallback} source={quote.dataSource} label={quote.dataStatus === "synthetic" ? "模擬／非即時" : quote.dataSource === "google-finance" ? "GF 備援" : "行情來源"} />}
                  </div>
                  {quote && (
                    <div className="text-xs font-mono ml-2">
@@ -563,3 +565,4 @@ function CompareChartArea({ symbols, quotes, colorConvention, range }: { symbols
       </div>
    );
 }
+

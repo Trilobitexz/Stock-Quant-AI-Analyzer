@@ -1,4 +1,5 @@
 import { StockAnalysis, StockQuote, ColorConvention } from "../types";
+import MarketDataBadge from "./MarketDataBadge";
 import { Sparkles, ShieldCheck, AlertTriangle, ExternalLink, FileText, Bot, HelpCircle, Activity, Crosshair, BarChart2 } from "lucide-react";
 
 interface AiAnalysisPanelProps {
@@ -70,9 +71,7 @@ export default function AiAnalysisPanel({ quote, analysis, isLoading, colorConve
               <h4 className="text-sm font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
                 AI 深度透視分析
               </h4>
-              <span className="text-[10px] text-zinc-500 font-mono hidden sm:block mt-0.5">
-                整合 Search 搜尋最新法說會與動能動態
-              </span>
+              <span className="text-[10px] text-zinc-500 font-mono hidden sm:block mt-0.5">搜尋整理結果，請核對來源連結</span>
             </div>
           </div>
 
@@ -87,10 +86,7 @@ export default function AiAnalysisPanel({ quote, analysis, isLoading, colorConve
               </div>
             )}
             
-            <div className="flex items-center gap-1 bg-[#10141B] border border-[#30363D] text-[9.5px] text-emerald-400 font-mono px-2 py-0.5 rounded ml-2">
-              <span className="w-1.5 h-1.5 bg-emerald-400 rounded-full animate-pulse" />
-              <span>REAL-TIME</span>
-            </div>
+            <MarketDataBadge isFallback={analysis.isFallback || analysis.dataStatus === "synthetic"} source={analysis.dataSource} label={analysis.dataStatus === "synthetic" ? "範本分析，非即時" : analysis.isFallback ? "備援分析" : "Gemini 搜尋整理"} />
           </div>
         </div>
 
@@ -204,3 +200,4 @@ export default function AiAnalysisPanel({ quote, analysis, isLoading, colorConve
     </div>
   );
 }
+

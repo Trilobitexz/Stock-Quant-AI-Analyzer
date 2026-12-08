@@ -18,21 +18,14 @@ export function useAuth() {
   const [authLoading, setAuthLoading] = useState(true);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (u) => {
+    const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setAuthLoading(false);
-      
       if (u) {
-        // Ensure user profile exists
-        const userRef = doc(db, 'users', u.uid);
-        try {
-          const snap = await getDoc(userRef);
-          if (!snap.exists()) {
-             await setDoc(userRef, { email: u.email });
-          }
-        } catch (err) {
-          console.error("Firebase Auth Profile Error:", err);
-        }
+        const userRef = doc(db, "users", u.uid);
+        void getDoc(userRef).then(async (snap) => {
+          if (!snap.exists()) await setDoc(userRef, { email: u.email || "" });
+        }).catch((error) => console.error("Firebase profile setup failed", error));
       }
     });
     return unsub;
@@ -48,6 +41,7 @@ export function useCloudWatchlist(user: User | null, initialTW: string[], initia
   const [cloudTW, setCloudTW] = useState<string[]>(initialTW);
   const [cloudUS, setCloudUS] = useState<string[]>(initialUS);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user) {
@@ -56,6 +50,7 @@ export function useCloudWatchlist(user: User | null, initialTW: string[], initia
       return;
     }
     
+    setSyncError(null);
     const ref = doc(db, 'watchlists', user.uid);
     const unsub = onSnapshot(ref, (snap) => {
       if (snap.exists()) {
@@ -75,7 +70,8 @@ export function useCloudWatchlist(user: User | null, initialTW: string[], initia
         }).catch(err => console.error("Initial watchlist creation failed", err));
       }
     }, (error) => {
-      console.error(JSON.stringify({ error: error.message, operationType: "get", path: "watchlists", authInfo: { userId: user.uid }}));
+      setSyncError("無法讀取雲端自選股；請確認 Firestore Rules 與 Firebase 登入設定。");
+      console.error("Firebase watchlist listener failed", error);
     });
 
     return unsub;
@@ -83,6 +79,7 @@ export function useCloudWatchlist(user: User | null, initialTW: string[], initia
 
   const updateCloudWatchlist = async (tw: string[], us: string[]) => {
     if (!user) return;
+    setSyncError(null);
     setIsSyncing(true);
     try {
       const ref = doc(db, 'watchlists', user.uid);
@@ -94,13 +91,14 @@ export function useCloudWatchlist(user: User | null, initialTW: string[], initia
         updatedAt: serverTimestamp()
       }, { merge: true });
     } catch (error: any) {
-      console.error(JSON.stringify({ error: error.message, operationType: "update", path: "watchlists", authInfo: { userId: user.uid }}));
+      setSyncError("雲端自選股同步失敗；本機清單仍可使用。");
+      console.error("Firebase watchlist sync failed", error);
     } finally {
       setIsSyncing(false);
     }
   };
 
-  return { cloudTW, cloudUS, updateCloudWatchlist, isSyncing };
+  return { cloudTW, cloudUS, updateCloudWatchlist, isSyncing, syncError };
 }
 
 export function usePriceAlerts(user: User | null) {
@@ -167,3 +165,7 @@ export function usePriceAlerts(user: User | null) {
 
   return { alerts, addAlert, setAlertActive, deleteAlert };
 }
+
+
+
+

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { TrendingUp, TrendingDown, Check, BookmarkPlus, RefreshCw } from "lucide-react";
+import MarketDataBadge from "./MarketDataBadge";
 
 interface TaiwanTopBottomStocksProps {
   onSelectStock: (symbol: string) => void;
@@ -29,6 +30,7 @@ export default function TaiwanTopBottomStocks({
   const [topGainers, setTopGainers] = useState<RankedStock[]>([]);
   const [bottomLosers, setBottomLosers] = useState<RankedStock[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [dataMeta, setDataMeta] = useState<{ dataSource?: string; dataStatus?: string; lastUpdated?: string }>({});
 
   const fetchRankings = async (showLoading: boolean = true) => {
     if (showLoading) setIsLoading(true);
@@ -36,6 +38,7 @@ export default function TaiwanTopBottomStocks({
       const response = await fetch("/api/stocks/rankings");
       if (response.ok) {
         const data = await response.json();
+        setDataMeta(data);
         setTopGainers(data.topGainers || []);
         setBottomLosers(data.bottomLosers || []);
       }
@@ -70,11 +73,10 @@ export default function TaiwanTopBottomStocks({
             <h4 className="text-xs font-bold text-zinc-100 uppercase tracking-widest flex items-center gap-1.5">
               台股(前 100)漲跌幅排行榜
             </h4>
-            <p className="text-[10px] text-zinc-500">
-              即時追蹤上市櫃權值與熱門個股，查看當日漲跌幅表現兩極端的熱門標的
-            </p>
+            <p className="text-[10px] text-zinc-500">當日上市櫃漲跌幅排名；資料時間依交易所公告為準</p>
           </div>
         </div>
+        {dataMeta.lastUpdated && <MarketDataBadge source={dataMeta.dataSource} label={`資料更新 ${new Date(dataMeta.lastUpdated).toLocaleTimeString()}`} />}
         <button
           onClick={() => fetchRankings(true)}
           disabled={isLoading}
@@ -269,3 +271,8 @@ export default function TaiwanTopBottomStocks({
     </div>
   );
 }
+
+
+
+
+

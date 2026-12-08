@@ -1,4 +1,5 @@
 import { useState } from "react";
+import MarketDataBadge from "./MarketDataBadge";
 import { Cloud, Upload, AlertTriangle, Play, ChevronDown, CheckCircle2, XCircle, Info, ChevronRight, LayoutList } from "lucide-react";
 
 interface AiChainStock {
@@ -22,6 +23,10 @@ interface AiChainLayer {
 }
 
 interface AiChainAnalyzeResult {
+  isFallback?: boolean;
+  dataStatus?: "live" | "synthetic";
+  isFallback?: boolean;
+  dataSource?: string;
   layers: AiChainLayer[];
   avoidList: { symbol: string; reason: string }[];
   nextSteps: string[];
@@ -87,10 +92,9 @@ export default function CloudStrategyPanel() {
         <LayoutList className="w-6 h-6 text-[#58A6FF]" />
         <div>
           <h2 className="text-xl font-bold text-[#E6EDF3] tracking-wider">AI 產業鏈選股 (七層 + 太空層)</h2>
-          <p className="text-[13px] text-[#8B949E] mt-1">
-            結合即時自動網頁搜尋與 AI 估值，為您深入剖析 8 層深度產業鏈。
-          </p>
+          <p className="text-[13px] text-[#8B949E] mt-1">AI 搜尋整理；資料與評級需自行核對，非投資建議。</p>
         </div>
+          {result && <MarketDataBadge isFallback={result.isFallback || result.dataStatus === "synthetic"} source={result.dataSource} label={result.isFallback ? "離線範本／非即時" : "Gemini 搜尋整理"} />}
       </div>
 
       {!result ? (
@@ -317,4 +321,8 @@ export default function CloudStrategyPanel() {
     </div>
   );
 }
+
+
+
+
 
